@@ -142,6 +142,8 @@ per frame; place all two or three MRZ lines inside the green guide:
 const reader = initMRZReader({
   container: '#mrz-reader',
   autoScan: true,
+  scanIntervalMs: 100, // at most 10 automatic reads per second; use 0 for maximum throughput
+  timeoutMs: 30000,   // stop and report an error if initialization or a capture stalls
   scanRegion: { left: 0.05, top: 0.55, width: 0.9, height: 0.35 },
   onResult: ({ parsed }) => console.log(parsed),
   onError: (message) => console.error(message),
@@ -169,6 +171,8 @@ to request word geometry and draw boxes; manual captures still enable them by
 default. The preview stays live while OCR runs. Actual throughput depends on
 the device, lighting, focus, and MRZ size. Reinitializing the same container
 cleans up its previous reader. After `stop()`, create a new instance to restart.
+Timeouts also release the camera and any initialized worker. Late camera and
+worker startup completions are cleaned up instead of restarting a stopped reader.
 
 ### Standalone Parsing (no camera)
 

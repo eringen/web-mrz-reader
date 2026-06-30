@@ -20,6 +20,8 @@ function harness(config = {}) {
   const listeners = new Map();
   const elements = [];
   const jobs = [];
+  const timers = new Map();
+  let timerId = 0;
   let frameId = 0, creates = 0, terminates = 0, trackStops = 0, parameters = 0;
   let workerError;
   const stream = { getTracks: () => [{ stop: () => trackStops++ }] };
@@ -63,6 +65,8 @@ function harness(config = {}) {
     async createWorker(_lang, _mode, options) { creates++; workerError = options.errorHandler; return config.workerDeferred ? config.workerDeferred.promise : worker; },
   };
   const sandbox = vm.createContext({
+    setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
+    clearTimeout: (id) => timers.delete(id),
     document, navigator: { mediaDevices: { getUserMedia: (constraints) => {
       mediaRequests.push(constraints);
       if (config.media) return config.media(constraints, stream);
@@ -94,6 +98,8 @@ function harness(config = {}) {
     geometry: load(resolve('src/capture.ts')),
     stats: () => ({ creates, terminates, trackStops, parameters }),
     workerError: (error) => workerError(error),
+    expireTimers: () => { const callbacks = [...timers.values()]; timers.clear(); callbacks.forEach((callback) => callback()); },
+    timers,
     frame(time) {
       this.video.currentTime = time;
       const pending = [...frames.values()]; frames.clear(); pending.forEach((callback) => callback());
@@ -274,4 +280,44 @@ test('recognition rejection settles capture and allows a manual retry', async ()
   assert.equal(h.errors.length, 1);
   const next = h.reader.capture(); await tick(); h.finish(); await next;
   assert.equal(h.results.length, 1); h.reader.stop();
+});
+
+test('automatic rate limit skips close frames; zero interval allows maximum throughput', async () => {
+  for (const scanIntervalMs of [100, 0]) {
+    const h = harness({ options: { autoScan: true, scanIntervalMs } }); await tick();
+    h.frame(1); await tick(); h.finish(); await tick();
+    h.frame(1.02); await tick();
+    assert.equal(h.jobs.length, scanIntervalMs ? 1 : 2);
+    if (scanIntervalMs) { h.frame(1.2); await tick(); assert.equal(h.jobs.length, 2); }
+    h.reader.stop(); await tick(); assert.equal(h.timers.size, 0);
+  }
+});
+
+test('stalled recognition settles the caller and releases the camera and worker', async () => {
+  const h = harness(); await tick(); const read = h.reader.capture(); await tick();
+  h.expireTimers(); await read;
+  assert.match(h.errors[0], /Timed out/);
+  assert.equal(h.stats().terminates, 1); assert.equal(h.stats().trackStops, 1);
+  assert.equal(h.frames.size, 0); assert.equal(h.timers.size, 0);
+  h.finish(); await tick(); assert.equal(h.results.length, 0);
+});
+
+test('stalled worker initialization times out even without a capture request', async () => {
+  const workerDeferred = deferred(); const h = harness({ workerDeferred }); await tick();
+  h.expireTimers();
+  assert.match(h.errors[0], /Timed out loading/); assert.equal(h.stats().trackStops, 1);
+  workerDeferred.resolve(h.worker); await tick(); assert.equal(h.stats().terminates, 1);
+});
+
+test('stalled frame encoding times out and ignores a late blob', async () => {
+  const blobDeferred = {}; const h = harness({ blobDeferred }); await tick();
+  const read = h.reader.capture(); await tick(); h.expireTimers(); await read;
+  blobDeferred.callback({}); await tick(); assert.equal(h.jobs.length, 0);
+  assert.equal(h.errors.length, 1); assert.equal(h.timers.size, 0);
+});
+
+test('invalid timing options fail before acquiring camera or worker', () => {
+  for (const options of [{ scanIntervalMs: -1 }, { scanIntervalMs: NaN }, { timeoutMs: 0 }, { timeoutMs: Infinity }]) {
+    assert.throws(() => harness({ options }), /MRZ Reader:/);
+  }
 });

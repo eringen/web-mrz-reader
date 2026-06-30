@@ -23,6 +23,10 @@ export interface MRZReaderOptions {
   langPath?: string;
   /** Start continuous scanning once the camera and OCR worker are ready. */
   autoScan?: boolean;
+  /** Minimum interval between automatic reads, in milliseconds (default 100). Use 0 for maximum throughput. */
+  scanIntervalMs?: number;
+  /** Time limit for OCR initialization and each capture, in milliseconds (default 30000). */
+  timeoutMs?: number;
   /** Visible preview area to scan. Defaults to the entire preview. */
   scanRegion?: ScanRegion;
   /** Defaults to false during continuous scanning, true for manual capture. */
@@ -47,6 +51,14 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
 
   const region = { ...(options.scanRegion ?? { left: 0, top: 0, width: 1, height: 1 }) };
   validateScanRegion(region);
+  const scanIntervalMs = options.scanIntervalMs ?? 100;
+  const timeoutMs = options.timeoutMs ?? 30000;
+  if (!Number.isFinite(scanIntervalMs) || scanIntervalMs < 0) {
+    throw new RangeError('MRZ Reader: scanIntervalMs must be a finite non-negative number');
+  }
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
+    throw new RangeError('MRZ Reader: timeoutMs must be between 1 and 2147483647');
+  }
   const video = document.createElement('video');
   video.autoplay = true;
   video.muted = true;
@@ -90,6 +102,7 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   let lastFrameTime = -1;
   let lastResult = '';
   let cancelCapture: (() => void) | null = null;
+  let initializationTimer: ReturnType<typeof setTimeout> | undefined;
 
   function reportError(prefix: string, error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
@@ -102,6 +115,11 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
     if (current) void current.terminate().catch(() => undefined);
   }
 
+  initializationTimer = setTimeout(() => {
+    if (stopped) return;
+    stop();
+    reportError('Error initializing OCR', 'Timed out loading the OCR worker');
+  }, timeoutMs);
   const workerPromise = (async () => {
     const created = await Tesseract.createWorker('mrz', Tesseract.OEM.LSTM_ONLY, {
       workerPath: options.workerPath ?? '/tesseract/worker.min.js',
@@ -131,7 +149,7 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
       reportError('Error initializing OCR', error);
     }
     return null;
-  });
+  }).finally(() => clearTimeout(initializationTimer));
   void workerPromise.catch(() => undefined);
 
   function ready(): boolean {
@@ -150,7 +168,8 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
     const onFrame = () => {
       scheduledFrame = null;
       if (stopped || !scanning || document.hidden) return;
-      if (!ready() || video.currentTime === lastFrameTime) {
+      if (!ready() || video.currentTime === lastFrameTime
+        || (lastFrameTime >= 0 && (video.currentTime - lastFrameTime) * 1000 < scanIntervalMs)) {
         scheduleFrame();
         return;
       }
@@ -242,9 +261,16 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
       return Promise.resolve();
     }
     cancelScheduledFrame();
+    lastFrameTime = video.currentTime;
     const cancelled = new Promise<void>((resolve) => { cancelCapture = resolve; });
+    const captureTimer = setTimeout(() => {
+      if (stopped) return;
+      stop();
+      reportError('Error reading MRZ', 'Timed out capturing or recognizing the frame');
+    }, timeoutMs);
     const job = Promise.race([readFrame(++captureId, scanning), cancelled]);
     const completion = job.finally(() => {
+      clearTimeout(captureTimer);
       activeCapture = null;
       cancelCapture = null;
       scheduleFrame();
@@ -256,6 +282,7 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   function stop(): void {
     if (stopped) return;
     stopped = true;
+    clearTimeout(initializationTimer);
     pauseScanning();
     cancelCapture?.(); // Worker termination does not settle outstanding Tesseract v5 jobs.
     terminateWorker();
