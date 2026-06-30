@@ -5,9 +5,48 @@ function parseGender(code: string): string {
   return code === 'M' ? 'Male' : code === 'F' ? 'Female' : 'Unspecified';
 }
 
+const layouts = [
+  { width: 30, patterns: [/^[IAC][A-Z<][A-Z<]{3}[A-Z0-9<]{9}[0-9<][A-Z0-9<]{15}$/, /^[0-9<]{6}[0-9][MF<][0-9<]{6}[0-9][A-Z<]{3}[A-Z0-9<]{11}[0-9]$/, /^[A-Z<]{30}$/] },
+  { width: 36, patterns: [/^[IAC][A-Z<][A-Z<]{3}[A-Z<]{31}$/, /^[A-Z0-9<]{9}[0-9<][A-Z<]{3}[0-9<]{6}[0-9][MF<][0-9<]{6}[0-9][A-Z0-9<]{7}[0-9]$/] },
+  { width: 44, patterns: [/^P[A-Z<][A-Z<]{3}[A-Z<]{39}$/, /^[A-Z0-9<]{9}[0-9<][A-Z<]{3}[0-9<]{6}[0-9][MF<][0-9<]{6}[0-9][A-Z0-9<]{14}[0-9<][0-9]$/] },
+];
+
+function normalizedLines(text: string): string[] {
+  return text.toUpperCase().split(/\r\n|[\r\n]/).map((line) => line.replace(/[ \t]/g, '').trim()).filter(Boolean);
+}
+
+function matchesLayout(lines: string[]): boolean {
+  return layouts.some(({ patterns }) => lines.length === patterns.length
+    && patterns.every((pattern, index) => pattern.test(lines[index])));
+}
+
+function* candidates(text: string): Generator<string> {
+  const lines = normalizedLines(text);
+  for (let index = 0; index < lines.length; index++) {
+    for (const { width, patterns } of layouts) {
+      // Accept exact concatenated input, or a complete group of OCR lines.
+      // Never truncate a longer match or join unrelated OCR text into the MRZ.
+      const parts = lines[index].length === width * patterns.length
+        ? Array.from({ length: patterns.length }, (_, n) => lines[index].slice(n * width, (n + 1) * width))
+        : lines.slice(index, index + patterns.length);
+      if (parts.length === patterns.length && patterns.every((pattern, n) => pattern.test(parts[n]))) {
+        yield parts.join('');
+      }
+    }
+  }
+}
+
 export function isMRZ(text: string): boolean {
-  const mrzPattern = /[PIAC][A-Z<][A-Z]{3}[A-Z0-9<]+/;
-  return mrzPattern.test(text);
+  return !candidates(text).next().done;
+}
+
+function parseNames(field: string): { surname: string; givenNames: string } {
+  const separator = field.indexOf('<<');
+  const clean = (name: string) => name.replace(/<+/g, ' ').trim();
+  return {
+    surname: clean(separator < 0 ? field : field.slice(0, separator)),
+    givenNames: separator < 0 ? '' : clean(field.slice(separator + 2)),
+  };
 }
 
 export function splitIntoLines(mrzStr: string): string {
@@ -38,13 +77,7 @@ function parseTD1(mrz: string): TD1Result {
   const nationality = line2.substring(15, 18).replace(/</g, '').trim();
   const optionalData2 = line2.substring(18, 29).replace(/</g, '').trim();
 
-  const nameMatch = line3.match(/([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)/);
-  let surname = '';
-  let givenNames = '';
-  if (nameMatch) {
-    surname = nameMatch[1].replace(/</g, ' ').trim();
-    givenNames = nameMatch[2].replace(/</g, ' ').trim();
-  }
+  const { surname, givenNames } = parseNames(line3);
 
   const validation = validateTD1CheckDigits(line1, line2);
 
@@ -72,13 +105,7 @@ function parseTD2(mrz: string): TD2Result {
   const issuingCountry = firstLine.substring(2, 5).replace(/</g, '').trim();
 
   const nameField = firstLine.substring(5, 36);
-  const nameMatch = nameField.match(/([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)/);
-  let surname = '';
-  let givenNames = '';
-  if (nameMatch) {
-    surname = nameMatch[1].replace(/</g, ' ').trim();
-    givenNames = nameMatch[2].replace(/</g, ' ').trim();
-  }
+  const { surname, givenNames } = parseNames(nameField);
 
   const documentNumber = secondLine.substring(0, 9).replace(/</g, '').trim();
   const nationality = secondLine.substring(10, 13).replace(/</g, '').trim();
@@ -105,6 +132,15 @@ function parseTD2(mrz: string): TD2Result {
 }
 
 export function parseMrz(mrz: string): MRZResult | string {
+  const lines = normalizedLines(mrz);
+  if (lines.length === 1) {
+    const layout = layouts.find(({ width, patterns }) => lines[0].length === width * patterns.length);
+    if (!layout) return 'Invalid MRZ length. Expected 88 (TD3), 72 (TD2), or 90 (TD1) characters.';
+    const compact = lines[0];
+    lines.splice(0, 1, ...Array.from({ length: layout.patterns.length }, (_, n) => compact.slice(n * layout.width, (n + 1) * layout.width)));
+  }
+  if (!matchesLayout(lines)) return 'Invalid MRZ structure or characters.';
+  mrz = lines.join('');
   if (mrz.length === 90) {
     return parseTD1(mrz);
   } else if (mrz.length === 72) {
@@ -112,35 +148,15 @@ export function parseMrz(mrz: string): MRZResult | string {
   } else if (mrz.length === 88) {
     // TD3 (passport) parsing
     const firstLine = mrz.slice(0, 44);
-    const firstLineMatch = firstLine.match(/P<([A-Z]{3})([A-Z<]*)<<([A-Z<]*)/);
-    if (!firstLineMatch) {
-      return "Unable to parse the first line of MRZ.";
-    }
-
-    const nationality = firstLineMatch[1];
-    let surname = firstLineMatch[2].replace(/</g, ' ').trim();
-    let givenNames = firstLineMatch[3].replace(/</g, ' ').trim();
-
-    if (!givenNames) {
-      const names = surname.split(' ');
-      if (names.length > 1) {
-        surname = names[0];
-        givenNames = names.slice(1).join(' ');
-      }
-    }
-
+    const issuingCountry = firstLine.slice(2, 5).replace(/</g, '');
+    const { surname, givenNames } = parseNames(firstLine.slice(5));
     const secondLine = mrz.slice(44);
-    const secondLineMatch = secondLine.match(/([A-Z0-9<]{9})([0-9])([A-Z]{3})([0-9]{6})([0-9])([MF<])([0-9]{6})([0-9])([A-Z0-9<]*)/);
-    if (!secondLineMatch) {
-      return "Unable to parse the second line of MRZ.";
-    }
-
-    const passportNumber = secondLineMatch[1].replace(/</g, '').trim();
-    const issuingCountry = secondLineMatch[3];
-    const dateOfBirth = secondLineMatch[4];
-    const gender = secondLineMatch[6];
-    const expirationDate = secondLineMatch[7];
-    const personalNumber = secondLineMatch[9].replace(/</g, '').trim();
+    const passportNumber = secondLine.slice(0, 9).replace(/</g, '');
+    const nationality = secondLine.slice(10, 13).replace(/</g, '');
+    const dateOfBirth = secondLine.slice(13, 19);
+    const gender = secondLine[20];
+    const expirationDate = secondLine.slice(21, 27);
+    const personalNumber = secondLine.slice(28, 42).replace(/</g, '');
     const validation = validateTD3CheckDigits(secondLine);
 
     return {
@@ -161,34 +177,17 @@ export function parseMrz(mrz: string): MRZResult | string {
 }
 
 export function extractMRZData(text: string): { raw: string; parsed: MRZResult | string } | undefined {
-  const input = text.replace(/(\r\n|\n|\r)/gm, "");
-  const regex = /[PIAC][A-Z<][A-Z]{3}[A-Z0-9<]+/;
-  const match = input.match(regex);
-
-  if (!match || !match[0]) {
-    return;
+  let selected: { raw: string; parsed: MRZResult } | undefined;
+  for (const raw of candidates(text)) {
+    const parsed = parseMrz(raw);
+    if (typeof parsed === 'string') continue;
+    if (!selected || parsed.Validation.isValid) selected = { raw, parsed };
+    if (parsed.Validation.isValid) break;
   }
-
-  let mrzRaw = match[0];
-  let expectedLength: number;
-  if (mrzRaw.length >= 90) {
-    expectedLength = 90;
-  } else if (mrzRaw.length >= 88) {
-    expectedLength = 88;
-  } else if (mrzRaw.length >= 72) {
-    expectedLength = 72;
-  } else {
-    return;
-  }
-  mrzRaw = mrzRaw.substring(0, expectedLength);
-
-  const parsedMrz = parseMrz(mrzRaw);
+  if (!selected) return;
+  const { raw: mrzRaw, parsed: parsedMrz } = selected;
 
   let result = splitIntoLines(mrzRaw);
-
-  if (typeof parsedMrz === 'string') {
-    return { raw: result, parsed: parsedMrz };
-  }
 
   if ('Validation' in parsedMrz && !parsedMrz.Validation.isValid) {
     const failed: string[] = [];

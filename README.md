@@ -177,7 +177,7 @@ If you already have MRZ text and just want to parse it:
 ```js
 import { isMRZ, extractMRZData, parseMrz } from 'web-mrz-reader';
 
-const text = 'P<GBRNEGUS<<JOHN<<<<<<<<<<<<<<<<<<<<<<<<<<\n1234567890GBR8001015M3001015<<<<<<<<<<<<<<00';
+const text = 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10';
 
 if (isMRZ(text)) {
   const result = extractMRZData(text);
@@ -188,6 +188,15 @@ if (isMRZ(text)) {
 const parsed = parseMrz(text);
 console.log(parsed);
 ```
+
+Parsing accepts compact input or the exact TD1/TD2/TD3 line layout, normalizes
+case and horizontal whitespace, and preserves compound names. `isMRZ()` tests
+the structure; inspect `parsed.Validation.isValid` for check-digit validity.
+OCR extraction searches complete line groups among surrounding text and prefers
+a candidate whose checks pass. It does not silently truncate oversized input.
+`calculateCheckDigit()` returns `NaN` for characters outside `A-Z`, `0-9`, and `<`.
+TD3 field positions and empty personal-number checks follow
+[ICAO Doc 9303 Part 4](https://www.icao.int/publications/documents/9303_p4_cons_en.pdf).
 
 ---------------------
 
