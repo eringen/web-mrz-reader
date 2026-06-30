@@ -13,6 +13,5 @@
     "declarationDir": "dist",
     "emitDeclarationOnly": true
   },
-  "include": ["src/index.ts"],
-  "exclude": ["src/main.demo.ts"]
+  "include": ["src/**/*.ts", "vite.config.ts"]
 }

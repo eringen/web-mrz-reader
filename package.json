@@ -8,17 +8,23 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/web-mrz-reader.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/web-mrz-reader.js"
+    },
+    "./parsers": {
+      "types": "./dist/parsers.d.ts",
+      "import": "./dist/parsers.js"
     }
   },
   "scripts": {
     "postinstall": "node copy-tesseract-files.js",
     "dev": "vite",
-    "build": "tsc --emitDeclarationOnly && vite build --emptyOutDir false",
+    "build": "vite build && tsc -p tsconfig.build.json",
+    "prepack": "npm run typecheck && npm test && node copy-tesseract-files.js && npm run build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "check:package": "node scripts/check-package.mjs"
   },
   "keywords": [
     "mrz",
@@ -36,6 +42,10 @@
   ],
   "author": "ilhan negis",
   "license": "ISC",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/eringen/web-mrz-reader.git"
@@ -45,7 +55,8 @@
     "url": "https://github.com/eringen/web-mrz-reader/issues"
   },
   "files": [
-    "dist/",
+    "dist/*.js",
+    "dist/*.d.ts",
     "public/model/",
     "public/tesseract/",
     "copy-tesseract-files.js",
@@ -58,6 +69,6 @@
   "devDependencies": {
     "@types/node": "^25.5.2",
     "typescript": "^5.7.3",
-    "vite": "^7.3.1"
+    "vite": "^7.3.8"
   }
 }

@@ -6,11 +6,15 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   build: {
+    copyPublicDir: false,
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      entry: {
+        'web-mrz-reader': resolve(__dirname, 'src/index.ts'),
+        parsers: resolve(__dirname, 'src/parsers.ts'),
+      },
       name: 'WebMRZ',
       formats: ['es'],
-      fileName: 'web-mrz-reader',
+      fileName: (_format, entryName) => `${entryName}.js`,
     },
     rollupOptions: {
       external: ['tesseract.js'],

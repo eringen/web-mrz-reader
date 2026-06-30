@@ -114,7 +114,9 @@ npm install -D vite
 npx vite
 ```
 
-Or any static server that supports ES modules. Open the URL, allow camera access, and click the capture button.
+Open the URL, allow camera access, and click the capture button. A bundler such
+as Vite resolves the npm imports in this example; a plain static server needs
+bundled JavaScript or an import map.
 
 ### API Reference
 
@@ -179,7 +181,7 @@ worker startup completions are cleaned up instead of restarting a stopped reader
 If you already have MRZ text and just want to parse it:
 
 ```js
-import { isMRZ, extractMRZData, parseMrz } from 'web-mrz-reader';
+import { isMRZ, extractMRZData, parseMrz } from 'web-mrz-reader/parsers';
 
 const text = 'P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10';
 
@@ -192,6 +194,9 @@ if (isMRZ(text)) {
 const parsed = parseMrz(text);
 console.log(parsed);
 ```
+
+The `/parsers` entry point loads no camera or Tesseract code and also works in
+Node.js. The original root exports remain available.
 
 Parsing accepts compact input or the exact TD1/TD2/TD3 line layout, normalizes
 case and horizontal whitespace, and preserves compound names. `isMRZ()` tests
@@ -265,6 +270,7 @@ web-mrz-reader/
 ## Local Development
 
 ```bash
+nvm use
 npm install
 npm run dev
 ```
@@ -296,15 +302,31 @@ scanning, cancellation, initialization failures, duplicate results, and cropping
 npm run build
 ```
 
-The output in `dist/` can be deployed to any static host.
+`dist/` contains the ES module library and TypeScript declarations, not a
+standalone HTML application. `public/` is the single published location for the
+model and OCR runtime assets; the copy commands above remain the same. Each
+build clears the generated `dist/` directory before writing fresh artifacts.
+
+### Verify the npm package
+
+```bash
+npm run check:package
+```
+
+This runs the release checks, packs into a temporary directory, verifies required
+assets and package size, and imports both entry points from the extracted package.
+`npm pack` and `npm publish` also run `prepack` automatically: typecheck, tests,
+asset copying, and a fresh build. No publication occurs during `check:package`.
 
 ## Requirements
 
-- Node.js (for build tooling)
+- Node.js 20.19+ in the 20.x line, or 22.12+ (Node 24 recommended via `.nvmrc`)
 - Modern browser with WebAssembly support
 - Camera access permission
 - HTTPS or localhost (required for camera API)
 
 ## License
+
+This library is licensed under ISC; see `LICENSE`.
 
 Tesseract.js is licensed under Apache-2.0.
