@@ -3,11 +3,12 @@ import { initMRZReader } from './main.js';
 const cbutton = document.getElementById('cbutton') as HTMLButtonElement;
 const status = document.getElementById('scanStatus')!;
 let scanning = true;
+const assetBase = import.meta.env.BASE_URL;
 const mrzReader = initMRZReader({
   container: '#mrz-reader',
-  workerPath: '/tesseract/worker.min.js',
-  corePath: '/tesseract/',
-  langPath: '/model/',
+  workerPath: `${assetBase}tesseract/worker.min.js`,
+  corePath: `${assetBase}tesseract/`,
+  langPath: `${assetBase}model/`,
   autoScan: true,
   scanRegion: { left: 0.05, top: 0.55, width: 0.9, height: 0.35 },
   onResult: (result) => {

@@ -1,6 +1,6 @@
 {
   "name": "web-mrz-reader",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Browser-based MRZ reader supporting TD1, TD2, and TD3 formats. Client-side OCR with custom Tesseract model — no server, no CDN.",
   "type": "module",
   "main": "./dist/web-mrz-reader.js",
@@ -20,8 +20,10 @@
     "postinstall": "node copy-tesseract-files.js",
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json",
+    "build:demo": "node copy-tesseract-files.js && vite build --mode demo",
     "prepack": "npm run typecheck && npm test && node copy-tesseract-files.js && npm run build",
     "preview": "vite preview",
+    "preview:demo": "vite preview --mode demo",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "check:package": "node scripts/check-package.mjs"

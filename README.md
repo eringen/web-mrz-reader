@@ -307,6 +307,20 @@ standalone HTML application. `public/` is the single published location for the
 model and OCR runtime assets; the copy commands above remain the same. Each
 build clears the generated `dist/` directory before writing fresh artifacts.
 
+### Static demo
+
+```bash
+npm run build:demo
+npm run preview:demo
+```
+
+`demo-dist/` contains the standalone demo, bundled Tesseract, and all OCR assets.
+Deploy its contents to `/workbench/web-mrz-reader/`. The demo resolves worker,
+core, and model URLs under that folder and scans continuously with pause/resume
+controls. The library build in `dist/` is kept separate. The production demo
+build preserves eringen.com's existing analytics tags and Nanolytica site ID;
+these are not added to the library or development server.
+
 ### Verify the npm package
 
 ```bash

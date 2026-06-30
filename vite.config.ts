@@ -4,7 +4,31 @@ import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
+export default defineConfig(({ mode }) => mode === 'demo' ? {
+  base: '/workbench/web-mrz-reader/',
+  plugins: [{
+    name: 'demo-analytics',
+    apply: 'build',
+    transformIndexHtml() {
+      // Preserve the existing eringen.com analytics in the deployed demo only.
+      return [
+        { tag: 'script', attrs: { src: '/public/analytics.js', defer: true }, injectTo: 'head' },
+        {
+          tag: 'script',
+          attrs: {
+            src: 'https://nanolytica.org/nanolytica.js',
+            'data-site-id': '7247837a-b94a-4a63-bb84-d199f11d3d5b',
+            defer: true,
+          },
+          injectTo: 'head',
+        },
+      ];
+    },
+  }],
+  build: {
+    outDir: 'demo-dist',
+  },
+} : {
   build: {
     copyPublicDir: false,
     lib: {
