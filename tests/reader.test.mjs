@@ -29,6 +29,7 @@ function harness(config = {}) {
   function element(tag) {
     const el = {
       tag, style: {}, children: [], width: 300, height: 150,
+      setAttribute(name, value) { this[name] = value; },
       readyState: 2, videoWidth: 1280, videoHeight: 720, currentTime: 0,
       appendChild(child) { child.parent = this; this.children.push(child); },
       remove() { this.parent.children = this.parent.children.filter((child) => child !== this); },
@@ -110,6 +111,42 @@ function harness(config = {}) {
     hide(hidden) { document.hidden = hidden; listeners.get('visibilitychange')?.(); },
   };
 }
+
+test('scan sweep follows readiness, pause, visibility, and final cleanup', async () => {
+  const workerDeferred = deferred();
+  const h = harness({ workerDeferred, options: { autoScan: true, scanRegion: roi } });
+  const line = h.elements.find((el) => el.className === 'web-mrz-scanline');
+  const guide = h.elements.find((el) => el.className === 'web-mrz-guide');
+  assert.equal(guide['aria-hidden'], 'true');
+  assert.equal(line.hidden, true);
+  workerDeferred.resolve(h.worker); await tick();
+  assert.equal(line.hidden, false); assert.equal(line.style.animationPlayState, 'running');
+  h.reader.pauseScanning(); assert.equal(line.hidden, true); assert.equal(line.style.animationPlayState, 'paused');
+  h.reader.startScanning(); assert.equal(line.hidden, false);
+  h.hide(true); assert.equal(line.hidden, true);
+  h.hide(false); assert.equal(line.hidden, false);
+  h.reader.stop(); assert.equal(line.hidden, true); assert.equal(h.container.children.length, 0);
+});
+
+test('manual mode keeps the scan line hidden and OCR excludes the visual overlay', async () => {
+  const h = harness({ options: { scanRegion: roi } }); await tick();
+  const line = h.elements.find((el) => el.className === 'web-mrz-scanline');
+  assert.equal(line.hidden, true);
+  const read = h.reader.capture(); await tick();
+  assert.equal(h.snapshot.context.draws[0][0], h.video);
+  assert.equal(line.hidden, true);
+  h.finish(); await read; h.reader.stop();
+});
+
+test('OCR failure stops the scanning indicator', async () => {
+  const h = harness({ options: { autoScan: true, scanRegion: roi } }); await tick();
+  const line = h.elements.find((el) => el.className === 'web-mrz-scanline');
+  h.frame(1); await tick();
+  assert.equal(line.hidden, false);
+  h.jobs[0].reject(new Error('OCR failed')); await tick();
+  assert.equal(line.hidden, true); assert.equal(line.style.animationPlayState, 'paused');
+  h.reader.stop();
+});
 
 test('reuses one worker, coalesces manual capture, keeps preview live', async () => {
   const h = harness(); await tick();

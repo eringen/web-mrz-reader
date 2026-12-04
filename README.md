@@ -157,6 +157,11 @@ reader.reset();         // clear feedback and allow the same document to emit ag
 reader.stop();          // final cleanup: release camera/worker and remove reader UI
 ```
 
+The dotted guide includes a green sweep while continuous scanning is ready and
+active. It hides when paused, stopped, or the page is hidden, and uses a static
+line when the browser requests reduced motion. The overlay is not included in
+the OCR image.
+
 `scanRegion` uses fractions of the visible preview (0–1); omit it to scan the
 whole preview. The example processes 799 × 175 pixels instead of 888 × 500,
 about 69% fewer pixels, without reducing the character scale. Portrait and

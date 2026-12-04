@@ -1,6 +1,7 @@
 import Tesseract from 'tesseract.js';
 import { isMRZ, extractMRZData, parseMrz } from './parsers.js';
 import { captureGeometry, validateScanRegion, type ScanRegion } from './capture.js';
+import { createScanGuide } from './guide.js';
 
 export { isMRZ, extractMRZData, parseMrz };
 export type { ScanRegion } from './capture.js';
@@ -83,11 +84,8 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   wrap.style.cssText = 'position:relative;width:100%;max-width:888px;aspect-ratio:888/500;background:#111;border-radius:8px;overflow:hidden;border:1px solid #222';
   wrap.appendChild(video);
   wrap.appendChild(canvas);
-  if (options.scanRegion) {
-    const guide = document.createElement('div');
-    guide.style.cssText = `position:absolute;pointer-events:none;box-sizing:border-box;border:2px dashed #4ade80;left:${region.left * 100}%;top:${region.top * 100}%;width:${region.width * 100}%;height:${region.height * 100}%`;
-    wrap.appendChild(guide);
-  }
+  const guide = options.scanRegion ? createScanGuide(region) : null;
+  if (guide) wrap.appendChild(guide.element);
   instances.get(container)?.stop();
   container.appendChild(wrap);
 
@@ -95,6 +93,7 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   let worker: Tesseract.Worker | null = null;
   let stopped = false;
   let scanning = options.autoScan ?? false;
+  let initialized = false;
   let captureId = 0;
   let activeCapture: Promise<void> | null = null;
   let scheduledFrame: number | null = null;
@@ -182,10 +181,15 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   }
 
   function visibilityChanged(): void {
+    updateScanGuide();
     if (document.hidden) {
       cancelScheduledFrame();
       captureId += 1;
     } else scheduleFrame();
+  }
+
+  function updateScanGuide(): void {
+    guide?.setScanning(initialized && scanning && !stopped && !document.hidden);
   }
 
   function reset(): void {
@@ -197,11 +201,13 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
   function startScanning(): void {
     if (stopped) return;
     scanning = true;
+    updateScanGuide();
     scheduleFrame();
   }
 
   function pauseScanning(): void {
     scanning = false;
+    updateScanGuide();
     captureId += 1;
     cancelScheduledFrame();
   }
@@ -319,7 +325,10 @@ export function initMRZReader(options: MRZReaderOptions): MRZReaderInstance {
       stream = acquired;
       video.srcObject = stream;
       await video.play();
-      await workerPromise;
+      const ocrWorker = await workerPromise;
+      if (stopped || !ocrWorker) return;
+      initialized = true;
+      updateScanGuide();
       scheduleFrame();
     } catch (error: unknown) {
       if (!stopped) {
