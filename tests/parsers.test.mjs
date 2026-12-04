@@ -24,6 +24,16 @@ const td2 = ['I<UTOERIKSSON<<ANNA<MARIA'.padEnd(36, '<'), 'D231458907UTO7408122F
 const td1 = ['I<UTOD231458907<<<<<<<<<<<<<<<', '7408122F1204159UTO<<<<<<<<<<<6', 'ERIKSSON<<ANNA<MARIA'.padEnd(30, '<')];
 
 for (const [format, lines] of [['TD1', td1], ['TD2', td2], ['TD3', td3]]) {
+  test(`${format} check digits cannot validate or repair OCR names`, () => {
+    const changed = lines.map(line => line.replace('ERIKSSON', 'FRIKSSON').replace('ANNA', 'ANMA'));
+    const result = parseMrz(changed.join('\n'));
+    assert.equal(result.Surname, 'FRIKSSON');
+    assert.equal(result['Given Names'], 'ANMA MARIA');
+    assert.deepEqual(result.Validation, parseMrz(lines.join('\n')).Validation);
+    assert.equal(result.Validation.isValid, true);
+    assert.equal(extractMRZData(changed.join('\n')).parsed.Validation.isValid, true);
+  });
+
   test(`${format} parses compact, CRLF and OCR-spaced input consistently`, () => {
     const expected = parseMrz(lines.join(''));
     assert.equal(typeof expected, 'object');
@@ -38,6 +48,28 @@ for (const [format, lines] of [['TD1', td1], ['TD2', td2], ['TD3', td3]]) {
     assert.deepEqual(extractMRZData(lines.join('\n')).parsed, expected);
   });
 }
+
+test('TD1 protected fields and both optional regions participate in the composite check', () => {
+  // ICAO specimen only: never use real document details as regression fixtures.
+  const cases = [
+    [0, 5, 'E', 'documentNumber'],
+    [0, 15, '1', null],
+    [1, 0, '8', 'dateOfBirth'],
+    [1, 8, '2', 'expirationDate'],
+    [1, 18, '1', null],
+    [1, 29, '7', null],
+  ];
+  for (const [line, column, value, field] of cases) {
+    const changed = [...td1];
+    changed[line] = changed[line].slice(0, column) + value + changed[line].slice(column + 1);
+    const validation = parseMrz(changed.join('\n')).Validation;
+    assert.equal(validation.composite, false, `line ${line + 1}, position ${column + 1}`);
+    assert.equal(validation.isValid, false);
+    for (const protectedField of ['documentNumber', 'dateOfBirth', 'expirationDate']) {
+      assert.equal(validation[protectedField], protectedField !== field);
+    }
+  }
+});
 
 test('TD3 maps countries and personal number to the correct fields', () => {
   const result = parseMrz(td3[0].replace('UTO', 'GBR') + td3[1]);

@@ -170,8 +170,15 @@ landscape cameras use the same crop shown in the preview.
 Continuous scanning keeps one OCR job in flight, takes a fresh frame after it
 finishes, and pauses while the tab is hidden. It emits results only when every
 check digit passes and suppresses repeated identical results until `reset()` or
-a different valid MRZ is read. Check digits detect reading errors; they do not
-authenticate a document. Manual captures retain the existing validation diagnostics.
+a different valid MRZ is read. Check digits detect some errors in protected fields;
+they do not authenticate a document. **Names are not covered by check digits in
+TD1, TD2, or TD3**, including the composite check. `Validation.isValid: true`
+therefore does not verify the surname or given names. An OCR letter substitution
+in a name can pass every check; the parser preserves the recognized spelling and
+does not guess corrections. Verify names against the printed document before
+using them. See [ICAO Doc 9303 Part 5, section 4.2.4](https://www.icao.int/sites/default/files/publications/DocSeries/9303_p5_cons_en.pdf#page=27)
+for the TD1 fields included in each check. Manual captures retain the existing
+validation diagnostics.
 
 Live scanning defaults to text-only OCR for speed. Set `drawBoundingBoxes: true`
 to request word geometry and draw boxes; manual captures still enable them by

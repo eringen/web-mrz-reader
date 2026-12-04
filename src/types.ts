@@ -3,6 +3,7 @@ export interface ValidationResult {
   dateOfBirth: boolean;
   expirationDate: boolean;
   composite: boolean;
+  /** All supported check digits pass; names are not checksum-protected. */
   isValid: boolean;
 }
 
@@ -12,6 +13,7 @@ export interface TD3ValidationResult {
   expirationDate: boolean;
   personalNumber: boolean;
   composite: boolean;
+  /** All supported check digits pass; names are not checksum-protected. */
   isValid: boolean;
 }
 
