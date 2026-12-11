@@ -2,31 +2,29 @@
 
 A browser-based MRZ (Machine Readable Zone) reader that uses webcam capture and OCR to extract document data. Supports passports, ID cards, and travel documents. All processing happens client-side for privacy.
 
-## Doc - Story
-https://eringen.com/blog/browser-based-passport-mrz-reader-with-tesseract-js
+[Live demo](https://eringen.com/workbench/web-mrz-reader/) ·
+[npm package](https://www.npmjs.com/package/web-mrz-reader) ·
+[Architecture and background](https://github.com/eringen/web-mrz-reader/blob/main/mrz.md) ·
+[Model training](https://github.com/eringen/web-mrz-reader/blob/main/model_training.md) ·
+[Project story](https://eringen.com/blog/browser-based-passport-mrz-reader-with-tesseract-js)
 
-## Try it
-https://eringen.com/workbench/web-mrz-reader/
+This guide matches core 2.0.5. For React, use the
+[wrapper guide](https://github.com/eringen/web-mrz-reader-react#readme):
 
-## npm
-https://www.npmjs.com/package/web-mrz-reader
-
-## React Wrapper
-https://www.npmjs.com/package/web-mrz-reader-react
-
-For React projects, use the official wrapper:
 ```bash
-npm install web-mrz-reader-react
+npm install web-mrz-reader-react@^1.0.1 web-mrz-reader@^2.0.5 tesseract.js@^5.1.1
 ```
-See [web-mrz-reader-react](https://github.com/eringen/web-mrz-reader-react) for docs.
 
 ## NPM User Guide
 
 ### 1. Install
 
 ```bash
-npm install web-mrz-reader tesseract.js
+npm install web-mrz-reader@^2.0.5 tesseract.js@^5.1.1
 ```
+
+Use Node 24 for the commands below. The reader's peer dependency is
+Tesseract.js `^5.1.1`; keep the API, worker, and core files from that installation.
 
 ### 2. Copy Static Assets
 
@@ -42,7 +40,18 @@ cp node_modules/web-mrz-reader/public/model/mrz.traineddata.gz public/model/
 cp node_modules/web-mrz-reader/public/tesseract/* public/tesseract/
 ```
 
-### 3. Add HTML
+Repeat the copy step after upgrading the reader or Tesseract. Keep all four
+`tesseract-core*.wasm.js` files; `corePath` points to their directory so the worker
+can select the appropriate core. These files embed the WASM runtime.
+
+The paths below assume the app is served at `/`. For an app under `/scanner/`,
+serve the copied assets there and set `workerPath` to
+`/scanner/tesseract/worker.min.js`, `corePath` to `/scanner/tesseract/`, and
+`langPath` to `/scanner/model/`. In Vite, use `import.meta.env.BASE_URL` as the
+prefix, as the repository demo does. Asset requests must return the actual files,
+not an HTML fallback page.
+
+### 3. Add `index.html`
 
 ```html
 <!DOCTYPE html>
@@ -74,7 +83,7 @@ cp node_modules/web-mrz-reader/public/tesseract/* public/tesseract/
 </html>
 ```
 
-### 4. Add JavaScript
+### 4. Add `main.js`
 
 ```js
 import { initMRZReader } from 'web-mrz-reader';
@@ -120,6 +129,27 @@ bundled JavaScript or an import map.
 
 ### API Reference
 
+`initMRZReader(options)` starts camera and worker initialization immediately and
+returns an `MRZReaderInstance`. Call it in the browser after the container exists.
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `container` | Required | CSS selector or `HTMLElement` |
+| `workerPath` | `/tesseract/worker.min.js` | Worker script URL |
+| `corePath` | `/tesseract/` | Directory containing all four OCR cores |
+| `langPath` | `/model/` | Directory containing `mrz.traineddata.gz` |
+| `autoScan` | `false` | Start continuous reads |
+| `scanIntervalMs` | `100` | Minimum interval between automatic reads; finite and nonnegative |
+| `timeoutMs` | `30000` | OCR initialization and capture timeout; 1–2147483647 ms |
+| `scanRegion` | Full preview | Fractions `{ left, top, width, height }` within the preview |
+| `drawBoundingBoxes` | `!scanning` | Request word geometry and draw an overlay |
+| `onResult` | Unset | Receive `{ raw, parsed }` when a candidate is found |
+| `onError` | Unset | Receive an error message string |
+
+Region width and height must be positive; its right and bottom edges must stay
+within `1`. Invalid options or a missing container throw synchronously. Camera
+and OCR failures are reported through `onError`.
+
 ```js
 const mrzReader = initMRZReader({
   container: '#mrz-reader',       // CSS selector or HTMLElement (required)
@@ -131,9 +161,17 @@ const mrzReader = initMRZReader({
 });
 
 await mrzReader.capture(); // capture frame and wait for OCR
-mrzReader.reset();     // clear canvas
-mrzReader.stop();      // stop camera stream
+mrzReader.reset();         // clear overlays and duplicate-result suppression
+mrzReader.pauseScanning(); // pause reads, keeping camera and worker ready
+mrzReader.startScanning(); // resume automatic reads
+mrzReader.stop();          // release camera/worker and remove the reader UI
 ```
+
+`capture()` returns `Promise<void>`; results arrive through `onResult`, not the
+promise. A frame with no MRZ produces no result callback. Capturing before the
+camera is ready reports an error in manual mode. Overlapping calls share the
+current capture. Call `stop()` when removing the view; it is final for that core
+instance, so restarting requires another `initMRZReader()` call.
 
 ### Continuous scanning
 
@@ -147,7 +185,9 @@ const reader = initMRZReader({
   scanIntervalMs: 100, // at most 10 automatic reads per second; use 0 for maximum throughput
   timeoutMs: 30000,   // stop and report an error if initialization or a capture stalls
   scanRegion: { left: 0.05, top: 0.55, width: 0.9, height: 0.35 },
-  onResult: ({ parsed }) => console.log(parsed),
+  onResult: (result) => {
+    if (result) console.log(result.parsed);
+  },
   onError: (message) => console.error(message),
 });
 
@@ -202,10 +242,20 @@ if (isMRZ(text)) {
   console.log(result);
 }
 
-// Or parse directly if you know the format
+// Parse a complete MRZ directly; invalid input returns an error string.
 const parsed = parseMrz(text);
-console.log(parsed);
+if (typeof parsed === 'string') {
+  console.error(parsed);
+} else {
+  console.log(parsed.Surname, parsed.Validation.isValid);
+}
 ```
+
+`extractMRZData()` returns `undefined` when no complete candidate is found.
+Otherwise, `raw` contains normalized MRZ lines and may include a check-digit
+warning; `parsed` contains the fields and validation flags (its public type also
+allows a string). Do not feed warning-bearing `raw` back to `parseMrz()` as if it
+were only MRZ text.
 
 The `/parsers` entry point loads no camera or Tesseract code and also works in
 Node.js. The original root exports remain available.
@@ -215,7 +265,7 @@ case and horizontal whitespace, and preserves compound names. `isMRZ()` tests
 the structure; inspect `parsed.Validation.isValid` for check-digit validity.
 OCR extraction searches complete line groups among surrounding text and prefers
 a candidate whose checks pass. It does not silently truncate oversized input.
-`calculateCheckDigit()` returns `NaN` for characters outside `A-Z`, `0-9`, and `<`.
+`calculateCheckDigit()` (exported from `web-mrz-reader`) returns `NaN` for characters outside `A-Z`, `0-9`, and `<`.
 TD3 field positions and empty personal-number checks follow
 [ICAO Doc 9303 Part 4](https://www.icao.int/publications/documents/9303_p4_cons_en.pdf).
 
@@ -229,7 +279,7 @@ TD3 field positions and empty personal-number checks follow
 - Check digit validation for all formats
 - Structured data extraction (name, document number, dates, etc.)
 - Visual bounding box feedback on recognized text
-- Fully client-side processing (no data leaves the browser)
+- Local OCR: the library does not upload images or extracted document data
 
 ## Tech Stack
 
@@ -248,6 +298,8 @@ web-mrz-reader/
 │   ├── index.ts            # Package entry point
 │   ├── main.ts             # initMRZReader function
 │   ├── main.demo.ts        # Demo app entry point
+│   ├── capture.ts          # Preview-matched crop geometry
+│   ├── guide.ts            # Scan guide and motion preferences
 │   ├── types.ts            # Interfaces: TD1/TD2/TD3 results, validation
 │   ├── checkdigit.ts       # Check digit calculation and validation
 │   └── parsers.ts          # MRZ parsing, extraction, format detection
@@ -271,19 +323,25 @@ web-mrz-reader/
 
 ## Extracted Data Fields
 
-**All formats:** Nationality, Surname, Given Names, Document Number, Issuing Country, Date of Birth, Gender, Expiration Date, Validation (check digits)
+**All formats:** Nationality, Surname, Given Names, Issuing Country, Date of Birth, Gender, Expiration Date, Validation (check digits)
 
-**TD1 additionally:** Document Type, Optional Data 1, Optional Data 2
+**TD1 additionally:** Document Type, Document Number, Optional Data 1, Optional Data 2
 
-**TD2 additionally:** Document Type, Optional Data
+**TD2 additionally:** Document Type, Document Number, Optional Data
 
 **TD3 additionally:** Passport Number, Personal Number
+
+Dates remain MRZ strings in `YYMMDD` form (including any filler characters);
+the parser does not infer a century or check whether a document has expired.
+`Gender` is `Male`, `Female`, or `Unspecified`. Property names are case-sensitive.
+`MRZResult` is the parsed TD1/TD2/TD3 union, not the `{ raw, parsed }` callback
+envelope. Types are exported from `web-mrz-reader`.
 
 ## Local Development
 
 ```bash
 nvm use
-npm install
+npm ci
 npm run dev
 ```
 
@@ -343,6 +401,19 @@ This runs the release checks, packs into a temporary directory, verifies require
 assets and package size, and imports both entry points from the extracted package.
 `npm pack` and `npm publish` also run `prepack` automatically: typecheck, tests,
 asset copying, and a fresh build. No publication occurs during `check:package`.
+
+## Troubleshooting
+
+- **Camera unavailable:** serve over HTTPS or localhost, grant camera permission,
+  and wait for the preview before a manual capture.
+- **Worker/model loading error:** check the configured URLs in the Network tab,
+  recopy assets from the installed core package, and verify the Tesseract v5 peer.
+  A nested deployment needs the asset prefix described above.
+- **No automatic result:** fit every MRZ line inside the crop. Automatic reads
+  require all supported check digits to pass; pause and capture manually to see
+  diagnostics. Call `reset()` to allow the same document to emit again.
+- **Reader stopped after a timeout:** initialize a fresh reader. The stopped core
+  instance cannot resume, even through `startScanning()`.
 
 ## Requirements
 
