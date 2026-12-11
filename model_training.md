@@ -1,6 +1,6 @@
 # Training and Integrating an MRZ Model
 
-This guide matches the model integration in core 2.0.5. It describes how to
+This guide matches the model integration in core 2.0.6. It describes how to
 prepare an experiment, compare a candidate, and install it in this repository.
 It is not a record of a completed training run or a measured accuracy gain.
 

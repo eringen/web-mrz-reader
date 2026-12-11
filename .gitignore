@@ -34,7 +34,6 @@ mrz-training/
 *.traineddata
 !public/model/*.traineddata.gz
 mode_training.md
-mrz.md
 
 
 # Claude Code

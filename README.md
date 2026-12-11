@@ -8,11 +8,11 @@ A browser-based MRZ (Machine Readable Zone) reader that uses webcam capture and 
 [Model training](https://github.com/eringen/web-mrz-reader/blob/main/model_training.md) ·
 [Project story](https://eringen.com/blog/browser-based-passport-mrz-reader-with-tesseract-js)
 
-This guide matches core 2.0.5. For React, use the
+This guide matches core 2.0.6. For React, use the
 [wrapper guide](https://github.com/eringen/web-mrz-reader-react#readme):
 
 ```bash
-npm install web-mrz-reader-react@^1.0.1 web-mrz-reader@^2.0.5 tesseract.js@^5.1.1
+npm install web-mrz-reader-react@^1.0.2 web-mrz-reader@^2.0.6 tesseract.js@^5.1.1
 ```
 
 ## NPM User Guide
@@ -20,7 +20,7 @@ npm install web-mrz-reader-react@^1.0.1 web-mrz-reader@^2.0.5 tesseract.js@^5.1.
 ### 1. Install
 
 ```bash
-npm install web-mrz-reader@^2.0.5 tesseract.js@^5.1.1
+npm install web-mrz-reader@^2.0.6 tesseract.js@^5.1.1
 ```
 
 Use Node 24 for the commands below. The reader's peer dependency is
